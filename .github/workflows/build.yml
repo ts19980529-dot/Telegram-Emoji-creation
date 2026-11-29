@@ -43,9 +43,10 @@ jobs:
           path: .models
           key: rembg-${{ inputs.model }}-v1
       - name: Download sources
-        env:
-          SOURCE_URL: ${{ inputs.source_url }}
+        # Read the link from the event file instead of a step env var: GitHub prints
+        # step env vars in the public log before any mask can be applied.
         run: |
+          SOURCE_URL=$(jq -r '.inputs.source_url' "$GITHUB_EVENT_PATH")
           echo "::add-mask::$SOURCE_URL"
           curl -fsSL --max-filesize 200000000 -o sources.zip "$SOURCE_URL"
           mkdir -p input && unzip -q -j sources.zip -d input -x '__MACOSX/*' '*/.*' '.*'
