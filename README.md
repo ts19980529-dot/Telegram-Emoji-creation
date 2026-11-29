@@ -31,6 +31,27 @@ link to a `.zip` of source files. Results are uploaded as the `emoji` artifact
 and kept for one day. This repository is public, so anyone signed in to GitHub
 can download that artifact while it exists; do not use private material.
 
+## Uploading to Telegram
+
+```sh
+pip install ".[upload]"
+export TG_BOT_TOKEN=... TG_OWNER_ID=...   # from @BotFather and your numeric user id
+emojikit upload out/ --pack-name cats --title "Cats" [--adaptive-color]
+```
+
+Only files marked ready in `report.json` are uploaded. A new pack is created
+with the first 50 and the rest are added one by one; a pack holds at most 200.
+Running it again with the same files adds nothing. Each emoji gets ⭐ unless an
+`emoji.json` maps its file name or stem to 1–20 emoji, for example
+`{"cat": "😺", "dog.webm": ["🐶", "🦴"]}`. When done, the bot sends you the
+preview and a `t.me/addemoji/...` link. You must have started the bot once.
+
+In the workflow, choose `upload: bot` and fill in the pack name and title; put
+`emoji.json` in the zip if you want one. One-time setup in the repository
+settings: create an environment named `telegram`, limit its deployment branches
+to `main`, and add the secrets `TG_BOT_TOKEN` and `TG_OWNER_ID` to it. With
+upload on, the log shows counts only and no artifact is kept.
+
 ## Development
 
 ```sh

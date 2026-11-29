@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--margin", type=int, default=4, help="empty border in px at 100x100")
     b.add_argument("--max-fps", type=int, default=30)
     b.add_argument("--model", default=matting.DEFAULT_MODEL, help="rembg model name")
+    b.add_argument("--quiet", action="store_true", help="print only the final count")
     u = sub.add_parser("upload", help="upload the valid files in OUTPUT_DIR with a bot")
     u.add_argument("output_dir", type=Path)
     u.add_argument("--pack-name", required=True, help="short name; _by_<bot> is added")
@@ -104,7 +105,8 @@ def main(argv: list[str] | None = None, remover: matting.Remover | None = None) 
         res = pipeline.process(src, args.output_dir, remover, opts)
         status = "ok" if res.ok else "FAIL"
         detail = res.error or "; ".join(res.violations)
-        print(f"[{status}] {src.name} -> {res.output or '-'} {detail}".rstrip())
+        if not args.quiet:
+            print(f"[{status}] {src.name} -> {res.output or '-'} {detail}".rstrip())
         results.append(res)
     report = {
         "total": len(results),
@@ -113,7 +115,7 @@ def main(argv: list[str] | None = None, remover: matting.Remover | None = None) 
     }
     (args.output_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     preview.contact_sheet(results, args.output_dir / "preview.png")
-    print(f"{report['ok']}/{report['total']} files ready in {args.output_dir}")
+    print(f"{report['ok']}/{report['total']} files ready")
     return 0 if report["ok"] == report["total"] else 1
 
 
