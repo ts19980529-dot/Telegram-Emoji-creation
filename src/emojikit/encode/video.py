@@ -117,6 +117,10 @@ def _encode_once(frame_dir: str, fps: int, crf: int, out: Path) -> None:
             "-row-mt",
             "1",
             "-an",
+            # Same frames -> same bytes, so re-uploading a file is a no-op for Telegram.
+            # Without this the WEBM muxer writes a random segment UID.
+            "-fflags",
+            "+bitexact",
             "-metadata:s:v:0",
             "alpha_mode=1",
             str(out),
