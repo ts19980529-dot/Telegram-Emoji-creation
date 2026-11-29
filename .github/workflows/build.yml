@@ -1,0 +1,73 @@
+name: build emoji
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: "Direct download link to a .zip of source files (use a short-lived link)"
+        required: true
+      model:
+        description: "Background removal model"
+        default: isnet-general-use
+        type: choice
+        options: [isnet-general-use, isnet-anime, birefnet-general-lite, u2net]
+      outline:
+        description: "Outline width in px at 100x100 (0 = none)"
+        default: "3"
+      outline_color:
+        description: "Outline colour, hex"
+        default: ffffff
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      U2NET_HOME: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: Install package
+        run: pip install ".[matting]"
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: .models
+          key: rembg-${{ inputs.model }}-v1
+      - name: Download sources
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: |
+          echo "::add-mask::$SOURCE_URL"
+          curl -fsSL --max-filesize 200000000 -o sources.zip "$SOURCE_URL"
+          mkdir -p input && unzip -q -j sources.zip -d input -x '__MACOSX/*' '*/.*' '.*'
+          ls input | wc -l
+      - name: Build
+        run: |
+          emojikit build input out --model "${{ inputs.model }}" \
+            --outline "${{ inputs.outline }}" --outline-color "${{ inputs.outline_color }}" \
+            || echo "::warning::some files failed, see report.json"
+      - name: Summary
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("out/report.json"))
+          print(f"### {r['ok']}/{r['total']} files ready\n")
+          print("| file | output | result |\n| --- | --- | --- |")
+          for f in r["files"]:
+              msg = "ok" if f["ok"] else (f["error"] or "; ".join(f["violations"]))
+              print(f"| {f['source']} | {f['output'] or '-'} | {msg} |")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emoji
+          path: out/
+          retention-days: 1
