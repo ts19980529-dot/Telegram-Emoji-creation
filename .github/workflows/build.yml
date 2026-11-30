@@ -17,6 +17,21 @@ on:
       outline_color:
         description: "Outline colour, hex"
         default: ffffff
+      upload:
+        description: "Upload the valid files to a custom emoji pack (bot = upload now)"
+        default: none
+        type: choice
+        options: [none, bot]
+      pack_name:
+        description: "Pack short name, letters/digits/_ (the _by_<bot> suffix is added)"
+        default: ""
+      pack_title:
+        description: "Pack title shown in Telegram"
+        default: ""
+      adaptive_color:
+        description: "Recolour emoji to match the theme (for single-colour designs)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,9 +40,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Secrets live in the "telegram" environment, which only main may use.
+    # Choosing upload=bot when starting the run is the confirmation; there is no extra approval.
+    environment: ${{ inputs.upload == 'bot' && 'telegram' || '' }}
     env:
       U2NET_HOME: ${{ github.workspace }}/.models
     steps:
+      - name: Check upload inputs
+        if: inputs.upload == 'bot'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::uploads run only from main"; exit 1
+          fi
+          for key in pack_name pack_title; do
+            if [ -z "$(jq -r ".inputs.$key" "$GITHUB_EVENT_PATH")" ]; then
+              echo "::error::$key is required when upload=bot"; exit 1
+            fi
+          done
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -36,7 +65,7 @@ jobs:
       - name: Install ffmpeg
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - name: Install package
-        run: pip install ".[matting]"
+        run: pip install ".[matting,upload]"
       - name: Cache models
         uses: actions/cache@v4
         with:
@@ -50,13 +79,19 @@ jobs:
           echo "::add-mask::$SOURCE_URL"
           curl -fsSL --max-filesize 200000000 -o sources.zip "$SOURCE_URL"
           mkdir -p input && unzip -q -j sources.zip -d input -x '__MACOSX/*' '*/.*' '.*'
+          # emoji.json maps output names to emoji; it is not a source file.
+          if [ -f input/emoji.json ]; then mv input/emoji.json emoji.json; fi
           ls input | wc -l
       - name: Build
         run: |
-          emojikit build input out --model "${{ inputs.model }}" \
+          QUIET=()
+          if [ "${{ inputs.upload }}" = "bot" ]; then QUIET=(--quiet); fi
+          emojikit build input out --model "${{ inputs.model }}" "${QUIET[@]}" \
             --outline "${{ inputs.outline }}" --outline-color "${{ inputs.outline_color }}" \
             || echo "::warning::some files failed, see report.json"
       - name: Summary
+        # With upload=bot the per-file table is skipped: the public log shows counts only.
+        if: inputs.upload != 'bot'
         run: |
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
@@ -67,7 +102,27 @@ jobs:
               msg = "ok" if f["ok"] else (f["error"] or "; ".join(f["violations"]))
               print(f"| {f['source']} | {f['output'] or '-'} | {msg} |")
           PY
+      - name: Upload to Telegram
+        if: inputs.upload == 'bot'
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_OWNER_ID: ${{ secrets.TG_OWNER_ID }}
+        # Pack name and title are read from the event file and masked; the log shows counts only.
+        run: |
+          PACK_NAME=$(jq -r '.inputs.pack_name' "$GITHUB_EVENT_PATH")
+          PACK_TITLE=$(jq -r '.inputs.pack_title' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$PACK_NAME"
+          echo "::add-mask::$PACK_TITLE"
+          ARGS=()
+          if [ "$(jq -r '.inputs.adaptive_color' "$GITHUB_EVENT_PATH")" = "true" ]; then
+            ARGS+=(--adaptive-color)
+          fi
+          if [ -f emoji.json ]; then ARGS+=(--emoji-map emoji.json); fi
+          emojikit upload out --pack-name "$PACK_NAME" --title "$PACK_TITLE" "${ARGS[@]}" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      # Artifacts are public in a public repo, so they are kept only when nothing is uploaded.
       - uses: actions/upload-artifact@v4
+        if: inputs.upload != 'bot'
         with:
           name: emoji
           path: out/
